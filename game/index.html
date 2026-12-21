@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07111e">
+  <meta name="description" content="Last Light Wing — an original offline flight game across a drowned coast.">
+  <title>Last Light Wing</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: dark;
+      background: #07111e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 72% 42%, rgba(180, 92, 74, 0.2), transparent 42%),
+        #07111e;
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    .stage {
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.46);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #07111e;
+      outline: none;
+      touch-action: none;
+      cursor: default;
+    }
+
+    noscript {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      color: #fff0d2;
+      background: #07111e;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="stage" aria-label="Last Light Wing game">
+    <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Last Light Wing flight game canvas"></canvas>
+  </main>
+  <noscript>Last Light Wing needs JavaScript enabled to fly.</noscript>
+  <template id="module-entry"><script type="module" src="./src/main.js"></script></template>
+  <script>
+    (function () {
+      'use strict';
+
+      function launchHttp() {
+        var entry = document.getElementById('module-entry').content.firstElementChild.cloneNode(true);
+        document.body.appendChild(entry);
+      }
+
+      function decode(base64) {
+        var binary = window.atob(base64);
+        var compressed = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i += 1) compressed[i] = binary.charCodeAt(i);
+        var stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return new Response(stream).text();
+      }
+
+      function loadPack() {
+        return new Promise(function (resolve, reject) {
+          var pack = document.createElement('script');
+          pack.src = './offline-pack.dat';
+          pack.onload = function () {
+            if (window.__LAST_LIGHT_PACK__) resolve(window.__LAST_LIGHT_PACK__);
+            else reject(new Error('The offline module pack is empty.'));
+          };
+          pack.onerror = function () {
+            reject(new Error('The offline module pack could not be loaded.'));
+          };
+          document.head.appendChild(pack);
+        });
+      }
+
+      function fail(error) {
+        document.body.dataset.error = error && error.message ? error.message : String(error);
+        var canvas = document.getElementById('game');
+        if (!canvas) return;
+        var context = canvas.getContext('2d');
+        if (!context) return;
+        context.fillStyle = '#07111e';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = '#ffd9a0';
+        context.font = '600 24px "Trebuchet MS", sans-serif';
+        context.textAlign = 'center';
+        context.fillText('Last Light Wing could not start in this browser.', canvas.width / 2, canvas.height / 2 - 12);
+        context.font = '18px "Trebuchet MS", sans-serif';
+        context.fillStyle = '#a9bfd0';
+        context.fillText(String(document.body.dataset.error), canvas.width / 2, canvas.height / 2 + 24);
+      }
+
+      async function launchOffline() {
+        if (typeof DecompressionStream !== 'function') {
+          throw new Error('DecompressionStream is unavailable');
+        }
+        var manifest = await loadPack();
+        var urls = {};
+        for (var index = 0; index < manifest.order.length; index += 1) {
+          var name = manifest.order[index];
+          var source = await decode(manifest.files[name]);
+          source = source.replace(/(['"])\.\/([A-Za-z0-9_.-]+\.js)\1/g, function (token, quote, file) {
+            return Object.prototype.hasOwnProperty.call(urls, file) ? quote + urls[file] + quote : token;
+          });
+          urls[name] = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        }
+        await import(urls['main.js']);
+      }
+
+      if (window.location.protocol === 'file:') {
+        launchOffline().catch(fail);
+      } else {
+        launchHttp();
+      }
+    })();
+  </script>
+</body>
+</html>
